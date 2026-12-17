@@ -3,8 +3,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"/>
 <title>${modelName} | Smart Report</title>
 <style>
-@page {size:A4; margin:16mm 14mm 17mm; @bottom-left {content:"SMART REPORT GENERATOR";font-family:ReportSans,sans-serif;font-size:8pt;color:#596b66} @bottom-right {content:"Page " counter(page) " of " counter(pages);font-family:ReportSans,sans-serif;font-size:8pt;color:#596b66}}
-* {box-sizing:border-box} body{margin:0 auto;max-width:920px;color:#1c322e;font:10pt/1.45 ReportSans,Arial,sans-serif;background:white}
+@page {size:A4; margin:16mm 14mm 17mm; @bottom-left {content:"SMART REPORT GENERATOR";font-family:${fontFamily};font-size:8pt;color:#596b66} @bottom-right {content:"Page " counter(page) " of " counter(pages);font-family:${fontFamily};font-size:8pt;color:#596b66}}
+* {box-sizing:border-box} body{margin:0 auto;max-width:920px;color:#1c322e;font:10pt/1.45 ${fontFamily};background:white}
 @media screen {body{padding:24px 22px 48px} a:focus{outline:2px solid #a83d16} :target{background:#fff0c9}}
 h1,h2,h3{page-break-after:avoid;line-height:1.2} h1{font-size:26pt;margin:16pt 0 7pt;color:#113c33} h2{border-top:2px solid #2a6555;padding-top:9pt;margin:18pt 0 8pt;font-size:17pt}
 h3{font-size:11pt;margin:10pt 0 5pt}p{margin:4pt 0 8pt}.kicker{color:#48695e;font-size:8pt;letter-spacing:1px} .note{color:#49605a;font-size:9pt}
@@ -20,7 +20,8 @@ thead{display:table-header-group;background:#e4eee9;color:#244c42} tr{page-break
  @supports selector(:popover-open){
  .source-toggle,.source-index-label{display:inline-block;cursor:pointer}.source-index-label{font-size:11pt;margin-left:6px}.source-toggle:not(:checked)~.source-list{display:none}
  .numeric a.num{display:none}.trace-open{display:inline;color:#18533f;background:transparent;border:0;border-bottom:1px dotted #46735c;padding:2px 0;font:inherit;cursor:pointer}.trace-open.input{background:#fbf2de}
- .trace-panel:popover-open{display:block;position:fixed;inset:auto 12px 12px auto;margin:0;width:min(380px,calc(100% - 24px));max-height:82vh;overflow:auto;border:1px solid #719786;border-radius:12px;padding:18px;background:#fff;color:#203a30;text-align:left;font:14px/1.45 Arial,sans-serif;box-shadow:0 4px 30px #193d3638;overflow-wrap:anywhere}
+ .trace-panel:popover-open{display:block;position:fixed;inset:auto 12px 12px auto;margin:0;width:min(380px,calc(100% - 24px));max-height:82vh;overflow:auto;border:1px solid #719786;border-radius:12px;padding:18px;background:#fff;color:#203a30;text-align:left;font:14px/1.45 ${fontFamily};box-shadow:0 4px 30px #193d3638;overflow-wrap:anywhere}
  .trace-panel dl{display:grid;grid-template-columns:90px 1fr;gap:5px}.trace-panel dt{color:#506358}.trace-panel dd{margin:0}.trace-panel button{cursor:pointer;padding:6px 12px}
  }}
-</style></head><body><div class="kicker">SMART REPORT GENERATOR</div><p class="note">${note}</p>
+<#if accent??>h2{border-top-color:${accent}} thead{background:${accent};color:${headerInk}}</#if></style></head><body><div class="kicker">SMART REPORT GENERATOR</div><p class="note">${note}</p>
+<div id="scenario-inputs" style="display:none"><#list scenarioInputs as i><span data-figure-id="${i.id}" data-figure-label="${i.label}" data-figure-unit="${i.unit}" data-figure-value="${i.value}"></span></#list></div>

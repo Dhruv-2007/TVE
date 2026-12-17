@@ -89,6 +89,10 @@ final class ReportApi {
       @RequestParam MultipartFile template,
       @RequestParam(required = false) String actors,
       @RequestParam(required = false) String mapping,
+      @RequestParam(required = false) String font,
+      @RequestParam(required = false) String accent,
+      @RequestParam(required = false) String comparison,
+      @RequestParam(required = false) String adjustment,
       @RequestParam(defaultValue = "en-GB") String locale)
       throws IOException {
     if (!capacity.tryAcquire())
@@ -96,13 +100,28 @@ final class ReportApi {
     try {
       var m = inputs.model(bytes(model, modelLimit), mapping);
       var selected = m.selection(actorIds(actors));
+      var view = m.project(selected);
+      ReportAdjustment change = null;
+      if (adjustment != null) {
+        Problem.require(adjustment.length() <= 512, "Figure adjustment is too long.");
+        change = ReportAdjustment.parse(inputs.json(adjustment.getBytes(StandardCharsets.UTF_8)));
+      }
       var html =
           renderer.render(
-              m.project(selected),
+              view,
               Inputs.utf8(bytes(template, templateLimit)),
               locale,
-              selected.size() == m.actors().size() ? model.getOriginalFilename() : "Uploaded JSON");
+              selected.size() == m.actors().size() ? model.getOriginalFilename() : "Uploaded JSON",
+              font,
+              accent, change);
       m.checkDisclosure(selected, html);
+      // The comparison contains fixed labels and validated numbers. "Customers", for
+      // example, is an assumption label even if an excluded participant has role "Customer".
+      if (comparison != null) {
+        Problem.require(comparison.length() <= 1024, "Comparison inputs are too long.");
+        String section = SalesComparison.render(inputs.json(comparison.getBytes(StandardCharsets.UTF_8)), locale, view.currency());
+        html = html.replace("</body>", section + "</body>");
+      }
       var data = pdf.convert(html);
       return store.save(html.getBytes(StandardCharsets.UTF_8), data);
     } finally {

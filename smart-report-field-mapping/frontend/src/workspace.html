@@ -49,11 +49,35 @@
 @if(available.length){<select aria-label="Add a section" (change)="order.push($any($event.target).value);$any($event.target).value=''"><option value="">Add a section…</option>@for(key of available;track key){<option [value]="key">{{names[key]}}</option>}</select>}
 <button class="textbtn" [disabled]="!layoutValid" (click)="saveLayout()">Save this design</button></div>}
 </section>
+<report-appearance [font]="font" [accent]="accent" (fontChange)="font=$event" (accentChange)="accent=$event"></report-appearance>
 <details><summary>Who is included, and number style <span>{{selected.size}} of {{info.actors.length}} · all are from your file</span></summary>
 @for(a of info.actors;track a.id){<label class="actor"><input type="checkbox" [checked]="selected.has(a.id)" (change)="toggle(a.id)"> {{a.name}}</label>}
 @if(!selected.size){<p class="hint">Select at least one participant.</p>}
 <label for="fmt">Number style</label><select id="fmt" [value]="locale" (change)="setLocale($any($event.target).value)"><option value="en-GB">1,234.56</option><option value="de-DE">1.234,56</option></select></details>
 @if(editing || template){<div class="foot"><button class="primary" [disabled]="!ready || !!busy" (click)="make()">Make the report →</button></div>}</fieldset>}
 @if(step===3 && frame){<div class="reporthead"><div><h1>Your report</h1><p class="lede">Click a number to see where it came from.</p></div><div class="actions"><button (click)="edit()" [disabled]="!!busy">Change the design</button><button class="primary" (click)="save()" [disabled]="!!busy">Save the PDF</button></div></div>
+<section class="card">
+@if(!scenarioOpen){<button (click)="scenarioOpen=true" [disabled]="!!busy">What if?</button>}
+@if(scenarioOpen){
+<h2>What if?</h2>
+<fieldset class="figure-adjustment" [disabled]="!!busy"><legend class="sr">Adjust a model input</legend>
+@if(figure){
+<label for="scenario-figure">Model input</label>
+<select id="scenario-figure" (change)="chooseFigure($any($event.target).value)">
+@for(f of figures;track f.key){<option [selected]="f===figure" [value]="f.key">{{f.label}}</option>}</select>
+<div class="figure-controls">
+<label>Adjust value<input type="range" step="any" [min]="bounds.min" [max]="bounds.max" [value]="replacement" (input)="setFromSlider($any($event.target).value)"></label>
+<label for="scenario-value">Scenario value
+<span class="figure-amount"><input id="scenario-value" type="number" step="any" inputmode="decimal" aria-label="Scenario value" [value]="replacement" (input)="replacement=$any($event.target).value"><span>{{figure.unit}}</span></span></label>
+</div>
+<button class="primary" [disabled]="!canCompare" (click)="generateScenario()">Generate comparison</button>
+} @else {<p class="hint">This data contains no identified model inputs for the selected participants. You can still compare sales assumptions below.</p>}
+</fieldset>
+<sales-comparison [busy]="!!busy" [figures]="figures" (compare)="compareSales($event)"></sales-comparison>}
+@if(scenario){
+<p><strong>Scenario change</strong> {{comparison}}</p>
+<p class="hint">Save the PDF to download the report and its side-by-side comparison together.</p>
+<button class="textbtn" (click)="removeComparison()" [disabled]="!!busy">Remove comparison</button>}
+</section>
 <iframe title="Generated HTML report" sandbox="" [src]="frame"></iframe>}
 <p role="status" aria-live="polite">{{busy}}</p></main>

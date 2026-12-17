@@ -11,13 +11,22 @@ import {
   SafeResourceUrl,
 } from "@angular/platform-browser";
 import { FieldMapper } from "./mapper";
+import { ReportAppearance } from "./appearance";
+import { ReportAdjustment, ReportFigure, reportFigures, sliderBounds, sliderPrecision, validAdjustment } from "./scenario";
+import { SalesComparison, SalesInputs } from "./sales";
 import { Group, Mapping, saveFile } from "./mapping";
 import * as api from "./api";
+
+interface Snapshot {
+  html: string;
+  pdf: string;
+  frame: SafeResourceUrl;
+}
 
 @Component({
   selector: "srg-app",
   standalone: true,
-  imports: [FieldMapper],
+  imports: [FieldMapper, ReportAppearance, SalesComparison],
   templateUrl: "./workspace.html",
 })
 class Workspace implements OnDestroy {
@@ -145,8 +154,18 @@ class Workspace implements OnDestroy {
     if (this.chosenMetrics.has(key)) this.chosenMetrics.delete(key);
     else this.chosenMetrics.add(key);
   }
-  private pdfUrl?: string;
-  frame?: SafeResourceUrl;
+  font = "sans";
+  accent = "#24665b";
+  original?: Snapshot;
+  scenario?: Snapshot;
+  get current() { return this.scenario ?? this.original; }
+  get frame() { return this.current?.frame; }
+  private originalTemplate?: File;
+  figures: ReportFigure[] = [];
+  scenarioOpen = false;
+  figure?: ReportFigure;
+  replacement = "";
+  comparison = "";
   selected = new Set<string>();
   locale = "en-GB";
   step = 1;
@@ -195,12 +214,22 @@ class Workspace implements OnDestroy {
     this.releaseSnapshot();
   }
   private releaseSnapshot() {
-    if (this.pdfUrl) URL.revokeObjectURL(this.pdfUrl);
-    this.pdfUrl = undefined;
+    this.revoke(this.original);
+    this.revoke(this.scenario);
+    this.original = this.scenario = undefined;
+    this.originalTemplate = undefined;
+    this.scenarioOpen = false;
+    this.replacement = this.comparison = "";
+    this.figures = [];
+    this.figure = undefined;
+  }
+  private revoke(snapshot?: Snapshot) {
+    if (!snapshot) return;
+    URL.revokeObjectURL(snapshot.html);
+    URL.revokeObjectURL(snapshot.pdf);
   }
   private resetReport() {
     this.releaseSnapshot();
-    this.frame = undefined;
     if (this.step === 3) this.step = 2;
     this.error = "";
   }
@@ -212,7 +241,6 @@ class Workspace implements OnDestroy {
     try {
       await work();
     } catch (e) {
-      if (e instanceof api.RequestError && e.status === 410) this.resetReport();
       this.error =
         e instanceof Error ? e.message : "The request failed. Try again.";
     } finally {
@@ -415,25 +443,65 @@ class Workspace implements OnDestroy {
           : this.template!;
     await this.run("Generating HTML and PDF…", async () => {
       this.resetReport();
-      const ready = await api.generate(
-        model,
-        template,
-        [...this.selected],
-        this.locale,
-        this.mapping,
-      );
-      this.pdfUrl = URL.createObjectURL(await api.reportPdf(ready.id));
-      this.frame = this.sanitizer.bypassSecurityTrustResourceUrl(
-        api.reportUrl(ready.id, "html"),
-      );
+      this.original = await this.generateSnapshot(model, template);
+      this.originalTemplate = template;
       this.step = 3;
     });
   }
+  private async generateSnapshot(model: File, template: File, sales?: SalesInputs, adjustment?: ReportAdjustment): Promise<Snapshot> {
+    const ready = await api.generate(model, template, [...this.selected], this.locale, this.mapping, this.font, this.accent, sales, adjustment);
+    const [html, pdf] = await Promise.all([api.reportHtml(ready.id), api.reportPdf(ready.id)]);
+    if (!sales && !adjustment) {
+      this.figures = reportFigures(await html.text());
+      this.chooseFigure(this.figures[0]?.key);
+    }
+    const url = URL.createObjectURL(html);
+    return { html: url, pdf: URL.createObjectURL(pdf), frame: this.sanitizer.bypassSecurityTrustResourceUrl(url) };
+  }
+  chooseFigure(key?: string) {
+    this.figure = this.figures.find(f => f.key === key);
+    this.replacement = this.figure?.value ?? "";
+  }
+  get bounds() {
+    return sliderBounds(this.figure?.value ?? "0", this.replacement);
+  }
+  setFromSlider(value: string) {
+    this.replacement = Number(value).toFixed(sliderPrecision(this.figure?.value ?? "0"));
+  }
+  get canCompare() {
+    return !!this.figure && validAdjustment(this.replacement, this.figure.value);
+  }
+  async generateScenario() {
+    const figure = this.figure, template = this.originalTemplate, model = this.model;
+    if (!figure || !template || !model || !this.canCompare) return;
+    const value = this.replacement.trim();
+    await this.run("Generating scenario…", async () => {
+      const result = await this.generateSnapshot(model, template, undefined, {id: figure.key, value});
+      this.revoke(this.scenario);
+      this.scenario = result;
+      this.comparison = figure.label + " · " + figure.value + " → " + value + " " + figure.unit;
+    });
+  }
+  async compareSales(inputs: SalesInputs) {
+    const model = this.model, template = this.originalTemplate;
+    if (!model || !template) return;
+    await this.run("Calculating sales outcomes…", async () => {
+      const snapshot = await this.generateSnapshot(model, template, inputs);
+      this.revoke(this.scenario);
+      this.scenario = snapshot;
+      this.comparison = "Sales assumptions and calculated outcomes appear together on the final page.";
+    });
+  }
+  removeComparison() {
+    this.revoke(this.scenario);
+    this.scenario = undefined;
+    this.comparison = "";
+  }
   save() {
-    if (!this.pdfUrl) return;
+    if (!this.current) return;
     const link = document.createElement("a");
-    link.href = this.pdfUrl;
-    link.download = "smart-report.pdf";
+    link.href = this.current.pdf;
+    link.download = this.scenario ? "smart-report-comparison.pdf" : "smart-report.pdf";
     document.body.append(link);
     link.click();
     link.remove();

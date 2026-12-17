@@ -33,6 +33,24 @@ final class Renderer {
   }
 
   String render(ReportView v, String template, String locale, String filename) {
+    return render(v, template, locale, filename, null, null);
+  }
+
+  String render(ReportView v, String template, String locale, String filename,
+                String font, String accent) {
+    return render(v, template, locale, filename, font, accent, null);
+  }
+
+  String render(ReportView v, String template, String locale, String filename,
+                String font, String accent, ReportAdjustment change) {
+    String family = switch (font == null ? "sans" : font) {
+      case "sans" -> "ReportSans,Arial,sans-serif";
+      case "serif" -> "ReportSerif,Georgia,serif";
+      case "mono" -> "ReportMono,Consolas,monospace";
+      default -> throw Problem.input("Choose an available report font.");
+    };
+    Problem.require(accent == null || accent.matches("#[0-9a-fA-F]{6}"),
+        "Choose a six-digit hexadecimal accent colour.");
     var plan = ReportTemplate.parse(template, v.blocks().keySet());
     Problem.require(
         Set.of("en-GB", "de-DE").contains(locale), "Choose an available number format.");
@@ -51,6 +69,7 @@ final class Renderer {
     format.setRoundingMode(RoundingMode.HALF_UP);
     var sources = new LinkedHashMap<Source, Map<String, Object>>();
     var blocks = new LinkedHashMap<String, Object>();
+
     int count = 0;
     for (var block : plan.blocks()) {
       if (block.equals("actors")) continue;
@@ -73,6 +92,16 @@ final class Renderer {
       blocks.put(block, parts);
     }
     var data = new HashMap<String, Object>();
+    addScenarioData(data, v, change, format);
+    data.put("fontFamily", family);
+    if (accent != null) {
+      data.put("accent", accent);
+      // Choose the higher-contrast text colour for any user-selected table header.
+      int rgb = Integer.parseInt(accent.substring(1), 16);
+      double luminance = 0.2126 * linearChannel(rgb >> 16)
+          + 0.7152 * linearChannel(rgb >> 8) + 0.0722 * linearChannel(rgb);
+      data.put("headerInk", luminance > 0.179 ? "#000000" : "#ffffff");
+    }
     String file =
         filename == null ? "Uploaded JSON" : filename.replace('\\', '/').replaceFirst("^.*/", "");
     data.put("file", file.matches("[\\p{L}\\p{N} ._()\\-]{1,140}") ? file : "Uploaded JSON");
@@ -99,6 +128,59 @@ final class Renderer {
     } catch (IOException | TemplateException e) {
       throw new IllegalStateException("Report layout could not be rendered.");
     }
+  }
+
+  private static double linearChannel(int channel) {
+    double value = (channel & 255) / 255.0;
+    return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+  }
+
+  private record Figure(Cell cell, String label) {}
+
+  private void addScenarioData(Map<String, Object> data, ReportView view, ReportAdjustment change,
+                               DecimalFormat format) {
+    var inputs = new LinkedHashMap<String, Figure>();
+    var results = new LinkedHashMap<String, Figure>();
+    for (var tables : view.blocks().values()) {
+      for (var table : tables) {
+        for (var row : table.rows()) {
+          for (var cell : row.cells()) {
+            if (!cell.input() && change == null) continue;
+            String label = table.title() + " · " + row.label()
+                + (cell.period().isBlank() ? "" : " · " + cell.period());
+            (cell.input() ? inputs : results).putIfAbsent(
+                ReportAdjustment.figureId(cell), new Figure(cell, label));
+          }
+        }
+      }
+    }
+    data.put("scenarioInputs", inputs.entrySet().stream().map(entry -> {
+      var figure = entry.getValue();
+      return Map.of("id", entry.getKey(), "label", figure.label(), "unit", figure.cell().unit(),
+                    "value", ReportAdjustment.displayed(figure.cell()).toPlainString());
+    }).toList());
+    if (change == null) return;
+    var input = inputs.get(change.id());
+    Problem.require(input != null, "Choose an underlying input belonging to the selected participants.");
+    Problem.require(ReportAdjustment.displayed(input.cell()).compareTo(change.value()) != 0,
+                    "Choose a different value for this input.");
+    var comparisonFormat = (DecimalFormat) format.clone();
+    comparisonFormat.setMaximumFractionDigits(340);
+    var rows = new ArrayList<Map<String, String>>();
+    rows.add(comparisonRow(input, change.value(), comparisonFormat));
+    var recalculated = ScenarioResults.calculate(view, change);
+    results.forEach((id, figure) -> {
+      var value = recalculated.get(id);
+      if (value != null) rows.add(comparisonRow(figure, value, comparisonFormat));
+    });
+    data.put("comparisonRows", rows);
+  }
+
+  private Map<String, String> comparisonRow(Figure figure, BigDecimal value, DecimalFormat format) {
+    BigDecimal original = ReportAdjustment.displayed(figure.cell());
+    return Map.of("label", figure.label(), "unit", figure.cell().unit(),
+                  "original", format.format(original), "scenario", format.format(value),
+                  "difference", format.format(value.subtract(original)));
   }
 
   private record Source(
@@ -156,7 +238,7 @@ final class Renderer {
                           k.unit,
                           "pointer",
                           k.pointer));
-          var number = c.fractionalPercent() ? c.value().movePointRight(2) : c.value();
+          var number = ReportAdjustment.displayed(c);
           values.add(
               Map.of(
                   "source",

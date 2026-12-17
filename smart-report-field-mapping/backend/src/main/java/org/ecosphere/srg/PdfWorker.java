@@ -10,6 +10,13 @@ import java.nio.file.*;
 
 /** Separate JVM; the parent can terminate a stuck layout and discard an incomplete file. */
 public final class PdfWorker {
+    private static void registerFamily(PdfRendererBuilder renderer, String name, String resource) {
+        renderer.useFont(() -> PdfWorker.class.getResourceAsStream("/fonts/" + resource + ".ttf"),
+                name, 400, FontStyle.NORMAL, true);
+        renderer.useFont(() -> PdfWorker.class.getResourceAsStream("/fonts/" + resource + "-Bold.ttf"),
+                name, 700, FontStyle.NORMAL, true);
+    }
+
     public static void main(String[] args) {
         try {
             XRLog.setLoggingEnabled(false);
@@ -18,18 +25,9 @@ public final class PdfWorker {
                 renderer.useExternalResourceAccessControl(
                         (url, type) -> url != null && url.startsWith("data:image/png;base64,"),
                         priority);
-            renderer.useFont(
-                    () -> PdfWorker.class.getResourceAsStream("/fonts/DejaVuSans.ttf"),
-                    "ReportSans",
-                    400,
-                    FontStyle.NORMAL,
-                    true);
-            renderer.useFont(
-                    () -> PdfWorker.class.getResourceAsStream("/fonts/DejaVuSans-Bold.ttf"),
-                    "ReportSans",
-                    700,
-                    FontStyle.NORMAL,
-                    true);
+            registerFamily(renderer, "ReportSans", "DejaVuSans");
+            registerFamily(renderer, "ReportSerif", "DejaVuSerif");
+            registerFamily(renderer, "ReportMono", "DejaVuSansMono");
             renderer.withHtmlContent(Files.readString(Path.of(args[0])), null);
             renderer.withProducer("Smart Report Generator");
             try (var stream = Files.newOutputStream(Path.of(args[1]));

@@ -57,11 +57,26 @@ try {
     .filter({ hasText: "Who is included, and number style" });
   await settings.click();
   await page.getByRole("checkbox", { name: "Subscriber group" }).uncheck();
+  await page.locator("summary").filter({ hasText: "Report appearance" }).click();
+  await page.getByLabel("Report font", { exact: true }).selectOption("serif");
+  await page.getByLabel("Report accent colour", { exact: true }).fill("#62388f");
+  const checkAppearance = async () => {
+    const style = await frame.locator("h2").first().evaluate((heading) => ({
+      font: getComputedStyle(heading.ownerDocument.body).fontFamily,
+      accent: getComputedStyle(heading).borderTopColor,
+    }));
+    assert.match(style.font, /ReportSerif/i);
+    assert.equal(style.accent, "rgb(98, 56, 143)");
+  };
   const pdfResponse = page.waitForResponse(
     (r) => r.url().endsWith("/pdf") && r.status() === 200,
   );
   await render();
   const originalPdf = await (await pdfResponse).body();
+  await checkAppearance();
+  const reportFigures = frame.locator("button.trace-open");
+  const originalFigures = await reportFigures.allTextContents();
+  assert.ok(originalFigures.includes("-10,500"));
   await page.clock.install();
   await page.clock.fastForward(20 * 60 * 1000);
   await page.context().setOffline(true);
@@ -87,6 +102,22 @@ try {
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   assert.deepEqual(pdf, originalPdf);
   await page.context().setOffline(false);
+  await page.getByRole("button", { name: "What if?", exact: true }).click();
+  const inputPicker = page.getByRole("combobox", {name: "Model input", exact: true});
+  assert.equal(await inputPicker.count(), 0, "solar provides reported results only");
+  assert.equal(await page.getByRole("slider", {name: "Adjust value"}).count(), 0);
+  await page.getByText("Compare sales outcomes", {exact:true}).click();
+  for (const [label,value] of [["Selling price per unit","10"],["Cost per unit","4"],["Customers","100"]]) {
+    await page.getByLabel(label,{exact:true}).fill(value);
+  }
+  await page.getByRole("button",{name:"Set starting case"}).click();
+  await page.getByLabel("Selling price per unit",{exact:true}).fill("12");
+  await page.getByLabel("Customers",{exact:true}).fill("120");
+  await page.getByRole("button",{name:"Generate comparison PDF"}).click();
+  const salesHeading = frame.getByRole("heading",{name:"Sales comparison"});
+  await salesHeading.waitFor();
+  const profitRow = frame.getByRole("row").filter({hasText:"Gross profit"});
+  assert.deepEqual((await profitRow.locator("td").allTextContents()).slice(1),["600","960","360"]);
   await page.getByRole("button", { name: "Change the design" }).click();
   await page.getByLabel("Upload report template").setInputFiles(file);
   await page.getByRole("button", { name: "Change the design on screen" }).click();
@@ -112,6 +143,47 @@ try {
       (await frame.locator("body").innerText()).includes(expected),
       model,
     );
+    if (model === "hvac.json") {
+      await page.getByRole("button", {name: "What if?", exact:true}).click();
+      await inputPicker.waitFor();
+      const options = await inputPicker.locator("option").allTextContents();
+      assert.ok(options.every(label => !/TOTAL REVENUE|TOTAL EXPENSES|NET VALUE/i.test(label)), "results are read-only");
+      const size = inputPicker.locator("option").filter({hasText:/home owners.*size|size.*home owners/i}).first();
+      await inputPicker.selectOption(await size.getAttribute("value"));
+      const value = page.getByRole("spinbutton", {name: "Scenario value"});
+      assert.equal(Number(await value.inputValue()), 100000);
+      await page.getByRole("slider", {name:"Adjust value"}).press("ArrowRight");
+      await page.waitForFunction(() => Number(document.querySelector("#scenario-value").value) !== 100000);
+      await value.fill("120000");
+
+      // Check the file bytes before Chromium serializes the multipart request.
+      await page.evaluate(() => {
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = async (url, init) => {
+          if (url === "/api/reports" && init?.body instanceof FormData) {
+            window.scenarioUpload = Array.from(new Uint8Array(await init.body.get("model").arrayBuffer()));
+            window.fetch = originalFetch;
+          }
+          return originalFetch(url, init);
+        };
+      });
+      const generatedPdf = page.waitForResponse(r => r.url().endsWith("/pdf") && r.status() === 200);
+      await page.getByRole("button",{name:"Generate comparison",exact:true}).click();
+      const pdfBytes = await (await generatedPdf).body();
+      const table = frame.locator("table.input-comparison");
+      await table.waitFor();
+      assert.deepEqual(await table.locator("thead th").allTextContents(), ["Figure","Original","What if","Difference"]);
+      const inputRow = table.locator("tbody tr").filter({hasText:/SIZE/i}).first();
+      const cells = await inputRow.locator("td").allTextContents();
+      const numericCells = cells.slice(1).map(cell => Number(cell.replaceAll(",", "").match(/[-+]?\d+(?:\.\d+)?/)[0]));
+      assert.deepEqual(numericCells, [100000, 120000, 20000]);
+      assert.deepEqual(Buffer.from(await page.evaluate(() => window.scenarioUpload)), await fs.readFile(path.join(examplesFolder,model)));
+      const downloaded = page.waitForEvent("download");
+      await page.getByRole("button",{name:"Save the PDF",exact:true}).click();
+      const output = path.join(dir, "input-comparison.pdf");
+      await (await downloaded).saveAs(output);
+      assert.deepEqual(await fs.readFile(output), pdfBytes);
+    }
   }
   await page.getByRole("button", { name: "Change the design" }).click();
   await page

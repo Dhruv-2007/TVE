@@ -1,4 +1,6 @@
+import type { ReportAdjustment } from "./scenario";
 import type { Group, Mapping } from "./mapping";
+import type { SalesInputs } from "./sales";
 export interface Participant {
   id: string;
   name: string;
@@ -62,12 +64,20 @@ export function reportForm(
   actors: string[],
   locale: string,
   mapping?: Mapping,
+  font?: string,
+  accent?: string,
+  comparison?: SalesInputs,
+  adjustment?: ReportAdjustment,
 ): FormData {
   const form = new FormData();
   form.append("model", model);
   form.append("template", template);
   form.append("actors", JSON.stringify(actors));
   form.append("locale", locale);
+  if (font) form.append("font", font);
+  if (accent) form.append("accent", accent);
+  if (comparison) form.append("comparison", JSON.stringify(comparison));
+  if (adjustment) form.append("adjustment", JSON.stringify(adjustment));
   if (mapping) form.append("mapping", JSON.stringify(mapping));
   return form;
 }
@@ -77,11 +87,15 @@ export async function generate(
   actors: string[],
   locale: string,
   mapping?: Mapping,
+  font?: string,
+  accent?: string,
+  comparison?: SalesInputs,
+  adjustment?: ReportAdjustment,
 ): Promise<Receipt> {
   return (
     await checked("/api/reports", {
       method: "POST",
-      body: reportForm(model, template, actors, locale, mapping),
+      body: reportForm(model, template, actors, locale, mapping, font, accent, comparison, adjustment),
     })
   ).json();
 }
@@ -94,5 +108,11 @@ export async function reportPdf(id: string): Promise<Blob> {
   const res = await checked(reportUrl(id, "pdf"));
   if (res.headers.get("Content-Type")?.split(";")[0] !== "application/pdf")
     throw new Error("The server returned an unexpected PDF format.");
+  return res.blob();
+}
+export async function reportHtml(id: string): Promise<Blob> {
+  const res = await checked(reportUrl(id, "html"));
+  if (res.headers.get("Content-Type")?.split(";")[0] !== "text/html")
+    throw new Error("The server returned an unexpected preview format.");
   return res.blob();
 }

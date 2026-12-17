@@ -2,3 +2,10 @@
 srg-mapper .card>label,.mapping-measure>label,.builder>label{display:block;margin-top:10px;font-weight:600;font-size:14px}
 srg-mapper input:not([type=file]),.builder input:not([type=checkbox]),textarea{display:block;width:100%;padding:8px;border:1px solid #b9cabb;border-radius:5px;font:inherit;color:inherit;margin:5px 0 12px}
 .mapping-measure{padding:14px;background:#f4f7f1;border-radius:7px;margin:10px 0}textarea{font:14px/1.45 monospace}
+.figure-adjustment { max-width: 720px; margin: 0 0 20px }
+.figure-adjustment label { display: block; font-size: 14px; font-weight: 600 }
+.figure-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 190px); gap: 24px; align-items: start; margin: 14px 0 20px }
+.figure-controls input[type=range] { display: block; width: 100%; height: 38px; margin: 5px 0 0; accent-color: #205640; cursor: pointer }
+.figure-amount { display: flex; align-items: center; gap: 6px; margin-top: 5px }
+.figure-amount input { width: 100%; min-width: 0; padding: 7px 10px; font: inherit; border: 1px solid #b9cabb; border-radius: 5px }
+@media (max-width: 540px) { .figure-controls { grid-template-columns: 1fr; gap: 8px } .figure-amount {max-width: 200px} }

@@ -36,6 +36,11 @@ class ReportApiTest {
 
     private ResultActions post(byte[] model, String template, String actors, String locale)
             throws Exception {
+        return post(model, template, actors, locale, Map.of());
+    }
+
+    private ResultActions post(byte[] model, String template, String actors, String locale,
+                               Map<String, String> appearance) throws Exception {
         var req =
                 multipart("/api/reports")
                         .file(
@@ -49,7 +54,92 @@ class ReportApiTest {
                                         template.getBytes(StandardCharsets.UTF_8)))
                         .param("locale", locale);
         if (actors != null) req.param("actors", actors);
+        appearance.forEach(req::param);
         return api.perform(req);
+    }
+
+    @Test
+    void onlyUnderlyingInputsCanProduceASideBySideComparison() throws Exception {
+        byte[] model = bytes("vpp.json");
+        String layout = "# Business outlook\n{{> npv}}";
+        Output base = output(model, layout, null, "en-GB");
+        var doc = Jsoup.parse(base.html());
+        var inputs = doc.select("#scenario-inputs [data-figure-id]");
+        var discount = inputs.stream().filter(e -> e.attr("data-figure-label").contains("Discount rate"))
+                .findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("8").compareTo(new BigDecimal(discount.attr("data-figure-value"))));
+        assertTrue(doc.select("a.num[data-figure-id]").isEmpty());
+        String adjustment = INPUTS.mapper.writeValueAsString(Map.of("id", discount.attr("data-figure-id"), "value", "8.5"));
+        var receipt = post(model, layout, null, "en-GB", Map.of("adjustment",adjustment))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String report = "/api/reports/" + INPUTS.json(receipt.getContentAsByteArray()).get("id").asText();
+        var html = api.perform(get(report + "/html")).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var comparison = Jsoup.parse(html);
+        assertEquals(doc.select("a.num").text(), comparison.select("a.num").text());
+        assertEquals(List.of("8", "8.5", "0.5"), comparison.select(".input-comparison tbody tr").first()
+                .select("td").eachText().subList(1, 4));
+        try (var pdf = Loader.loadPDF(api.perform(get(report + "/pdf")).andReturn().getResponse().getContentAsByteArray())) {
+            String text = new PDFTextStripper().getText(pdf).replaceAll("\\s+", " ");
+            assertTrue(text.contains("What-if comparison") && text.contains("8 8.5 0.5"), text);
+        }
+        var adapter = INPUTS.model(model);
+        var result = adapter.project(adapter.selection(null)).blocks().get("npv")
+                .getFirst().rows().getFirst().cells().getFirst();
+        assertFalse(result.input());
+        var forged = INPUTS.mapper.writeValueAsString(Map.of("id",ReportAdjustment.figureId(result),"value","12"));
+        post(model, layout, null, "en-GB", Map.of("adjustment",forged)).andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void salesComparisonPrintsBothCasesAndRejectsFractionalCustomers() throws Exception {
+        String assumptions = """
+                {"base":{"price":"10","cost":"4","customers":"100","perCustomer":"1"},
+                 "scenario":{"price":"12","cost":"4","customers":"120","perCustomer":"1"}}
+                """;
+        var model = bytes("vpp.json");
+        var layout = "# Product economics\n{{> actors}}";
+        var receipt = post(model, layout, null, "en-GB", Map.of("comparison", assumptions))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var id = INPUTS.json(receipt.getContentAsByteArray()).get("id").asText();
+        var pdf = api.perform(get("/api/reports/" + id + "/pdf")).andReturn().getResponse().getContentAsByteArray();
+        try (var doc = Loader.loadPDF(pdf)) {
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertTrue(text.contains("Sales comparison"));
+            assertTrue(text.contains("600 960 360"), text);
+        }
+        post(model, layout, null, "en-GB", Map.of("comparison", assumptions.replace("120","1.2")))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void appearanceControlsApplyToHtmlAndPrintedPdf() throws Exception {
+        var model = bytes("vpp.json");
+        var template = "# Appearance proof\n## Participants\n{{> actors}}";
+        for (var choice : Map.of("serif", "DejaVuSerif", "mono", "DejaVuSansMono").entrySet()) {
+            var result = post(model, template, null, "en-GB",
+                    Map.of("font", choice.getKey(), "accent", "#b83c77"))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            var id = INPUTS.json(result.getContentAsByteArray()).get("id").asText();
+            var base = "/api/reports/" + id;
+            var html = api.perform(get(base + "/html")).andReturn().getResponse().getContentAsString();
+            assertTrue(html.contains("border-top-color:#b83c77"));
+            var pdf = api.perform(get(base + "/pdf")).andReturn().getResponse().getContentAsByteArray();
+            try (var doc = Loader.loadPDF(pdf)) {
+                var resources = doc.getPage(0).getResources();
+                boolean embedded = false;
+                for (var name : resources.getFontNames()) {
+                    var font = resources.getFont(name);
+                    embedded |= font.isEmbedded() && font.getName().contains(choice.getValue());
+                }
+                assertTrue(embedded, choice.getKey());
+                var image = new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(0);
+                int[] pixels = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+                assertTrue(Arrays.stream(pixels).anyMatch(rgb -> (rgb & 0xffffff) == 0xb83c77));
+            }
+        }
+        for (var invalid : List.of(Map.of("font", "paper"), Map.of("accent", "blue"))) {
+            post(model, template, null, "en-GB", invalid).andExpect(status().isUnprocessableEntity());
+        }
     }
 
     private Output output(byte[] model, String template, String actors, String locale)

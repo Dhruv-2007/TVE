@@ -12,6 +12,14 @@ A standalone Angular and Spring Boot prototype for the ECOSPHERE TVE internship.
 
 [RUN-GUIDE.md](RUN-GUIDE.md) walks through Windows, Ubuntu/WSL, the examples, changing an input, editing a template, testing and common errors.
 
+## Comparing prices and customer demand
+
+Choose **Report appearance** during setup to select a font and accent colour. For a sales projection, open **What if? → Compare sales outcomes**. Set up the product assumptions once, then choose **Set starting case**. Adjust the values you want to compare and choose **Generate comparison PDF**.
+
+The last page compares the two cases and their differences. Units sold equals customers multiplied by units per customer. Revenue equals units sold multiplied by selling price. Total unit costs equals units sold multiplied by unit cost. Gross profit equals revenue less total unit costs. The table uses the entered assumptions independently of the financial results supplied in the uploaded file.
+
+To compare a model input, open **What if?**, select **Model input**, and use the slider or exact-value box. Choose **Generate comparison**, then **Save the PDF**. The report includes the baseline, proposed value and difference together, along with outcomes the app can recalculate from supported relationships. An export containing only results still supports a separate sales comparison using your assumptions.
+
 ## What is in the folder
 
 | Path | Contents |
